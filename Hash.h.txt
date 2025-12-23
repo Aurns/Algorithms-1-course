@@ -1,0 +1,78 @@
+#ifndef HASH_H
+#define HASH_H
+#include <string>
+#include <vector>
+using namespace std;
+enum ProbingType {
+    LINEAR,
+    QUADRATIC
+};
+struct HashItem {
+    int key;
+    string value;
+    bool occupied;
+    bool deleted;
+    HashItem() : key(0), value(""), occupied(false), deleted(false) {}
+};
+
+class HashTable {
+private:
+    HashItem* table; 
+    int capacity;
+    int count;
+    double maxLoadFactor;
+    ProbingType probingType;
+    struct Statistics {
+        long long insertComparisons;
+        long long searchComparisons;
+        long long totalInsertions;
+        long long totalSearches;
+        long long collisions;
+        long long resizes;
+        Statistics() : insertComparisons(0), searchComparisons(0), totalInsertions(0), totalSearches(0),collisions(0), resizes(0) {}
+    } stats;
+    int hash(int key, int tableSize) const {
+        return key % tableSize;
+    }
+    int probe(int index, int attempt, int tableSize) const {
+        if (probingType == LINEAR) {
+            return (index + attempt) % tableSize;
+        }
+        else {
+            return (index + attempt * attempt) % tableSize;
+        }
+    }
+    int findIndex(int key, bool forInsert = false, int* comparisons = nullptr);
+    void resize();
+public:
+    HashTable(int initialCapacity = 11, double loadFactor = 0.7, ProbingType type = LINEAR);
+    ~HashTable();
+    bool insert(int key, const string& value);
+    bool find(int key, string& result);
+    bool erase(int key);
+    bool contains(int key);
+    int size() const {
+        return count;
+    }
+    int getCapacity() const {
+        return capacity;
+    }
+    double loadFactor() const {
+        if (capacity > 0) {
+            return static_cast<double>(count) / capacity;
+        }
+        else {
+            return 0.0;
+        }
+    }
+    void traverse(void (*callback)(int key, const string& value));
+    vector<pair<int, string>> getAllElements();
+    void resetStatistics();
+    void printStatistics() const;
+    Statistics getStatistics() const {
+        return stats; 
+    }
+    HashTable(const HashTable&) = delete;
+    HashTable& operator=(const HashTable&) = delete;
+};
+#endif HASH_H

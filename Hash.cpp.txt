@@ -1,0 +1,172 @@
+#include "Hash.h"
+#include <iostream>
+#include <cmath>
+using namespace std;
+static bool isPrime(int n) {
+    if (n <= 1) return false;
+    if (n <= 3) return true;
+    if (n % 2 == 0 || n % 3 == 0) return false;
+    for (int i = 5; i * i <= n; i += 6) {
+        if (n % i == 0 || n % (i + 2) == 0) return false;
+    }
+    return true;
+}
+static int nextPrime(int n) {
+    if (n <= 1) return 2;
+    while (!isPrime(n)) {
+        n++;
+    }
+    return n;
+}
+
+HashTable::HashTable(int initialCapacity, double loadFactor, ProbingType type): capacity(nextPrime(initialCapacity)), count(0),maxLoadFactor(loadFactor), probingType(type) {
+    table = new HashItem[capacity];
+    resetStatistics();
+}
+HashTable::~HashTable() {
+    delete[] table;
+}
+void HashTable::resetStatistics() {
+    stats = Statistics();
+}
+void HashTable::traverse(void (*callback)(int key, const string& value)) {
+    for (int i = 0; i < capacity; i++) {
+        if (table[i].occupied && !table[i].deleted) {
+            callback(table[i].key, table[i].value);
+        }
+    }
+}
+vector<pair<int, string>> HashTable::getAllElements() {
+    vector<pair<int, string>> elements;
+    for (int i = 0; i < capacity; i++) {
+        if (table[i].occupied && !table[i].deleted) {
+            elements.push_back({ table[i].key, table[i].value });
+        }
+    }
+    return elements;
+}
+int HashTable::findIndex(int key, bool forInsert, int* comparisons) {
+    int index = hash(key, capacity);
+    int startIndex = index;
+    int attempt = 0;
+    int firstDeletedIndex = -1;
+    while (true) {
+        if (comparisons) (*comparisons)++;
+        if (!table[index].occupied && !table[index].deleted) {
+            if (forInsert && firstDeletedIndex != -1) {
+                return firstDeletedIndex;
+            }
+            return index;
+        }
+        if (table[index].occupied && table[index].key == key) {
+            return index;
+        }
+        if (forInsert && table[index].deleted && firstDeletedIndex == -1) {
+            firstDeletedIndex = index;
+        }
+        attempt++;
+        index = probe(startIndex, attempt, capacity);
+        if (attempt >= capacity * 2) {
+            return -1;
+        }
+    }
+}
+void HashTable::resize() {
+    stats.resizes++;
+    int oldCapacity = capacity;
+    HashItem* oldTable = table;
+    capacity = nextPrime(capacity * 2);
+    table = new HashItem[capacity];
+    int oldCount = count;
+    count = 0;
+    for (int i = 0; i < oldCapacity; i++) {
+        if (oldTable[i].occupied && !oldTable[i].deleted) {
+            int comp = 0;
+            int newIndex = findIndex(oldTable[i].key, true, &comp);
+
+            if (newIndex != -1) {
+                table[newIndex] = oldTable[i];
+                count++;
+            }
+        }
+    }
+    delete[] oldTable;
+}
+bool HashTable::insert(int key, const string& value) {
+    stats.totalInsertions++;
+    if (loadFactor() >= maxLoadFactor) {
+        resize();
+    }
+    int comparisons = 0;
+    int index = findIndex(key, true, &comparisons);
+    if (index == -1) {
+        return false;
+    }
+    if (table[index].occupied && table[index].key == key) {
+        table[index].value = value;
+        stats.insertComparisons += comparisons;
+        return false;
+    }
+    table[index].key = key;
+    table[index].value = value;
+    table[index].occupied = true;
+    table[index].deleted = false;
+    count++;
+    stats.insertComparisons += comparisons;
+    if (comparisons > 1) {
+        stats.collisions++;
+    }
+    return true;
+}
+bool HashTable::find(int key, string& result) {
+    stats.totalSearches++;
+    int comparisons = 0;
+    int index = findIndex(key, false, &comparisons);
+    if (index != -1 && table[index].occupied && table[index].key == key) {
+        result = table[index].value;
+        stats.searchComparisons += comparisons;
+        return true;
+    }
+    stats.searchComparisons += comparisons;
+    return false;
+}
+bool HashTable::erase(int key) {
+    string dummy;
+    if (!find(key, dummy)) {
+        return false;
+    }
+    int comparisons = 0;
+    int index = findIndex(key, false, &comparisons);
+    if (index != -1 && table[index].occupied && table[index].key == key) {
+        table[index].deleted = true;
+        table[index].occupied = false;
+        count--;
+        return true;
+    }
+    return false;
+}
+bool HashTable::contains(int key) {
+    string dummy;
+    return find(key, dummy);
+}
+void HashTable::printStatistics() const {
+    cout << "Статистика хэш-таблицы" << endl;
+    cout << "   Размер таблицы: " << capacity << endl;
+    cout << "   Количество элементов: " << count << endl;
+    cout << "   Коэффициент загрузки: " << (loadFactor() * 100) << "%" << endl;
+    cout << "   Тип пробирования: " << (probingType == LINEAR ? "Линейное" : "Квадратичное") << endl;
+    cout << "Статистика операций:" << endl;
+    cout << "   Всего вставок: " << stats.totalInsertions << endl;
+    cout << "   Всего поисков: " << stats.totalSearches << endl;
+    cout << "   Ресайзов таблицы: " << stats.resizes << endl;
+    cout << "Эффективность:" << endl;
+    cout << "  Коллизии при вставке: " << stats.collisions << endl;
+    if (stats.totalInsertions > 0) {
+        double avgInsert = static_cast<double>(stats.insertComparisons) / stats.totalInsertions;
+        cout << "  Среднее сравнений на вставку: " << avgInsert << endl;
+    }
+    if (stats.totalSearches > 0) {
+        double avgSearch = static_cast<double>(stats.searchComparisons) / stats.totalSearches;
+        cout << "  Среднее сравнений на поиск: " << avgSearch << endl;
+    }
+}

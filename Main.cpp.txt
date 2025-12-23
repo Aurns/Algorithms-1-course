@@ -1,0 +1,256 @@
+#include "Hash.h"
+#include <iostream>
+#include <chrono>
+#include <random>
+#include <vector>
+#include <iomanip>
+#include <functional>
+using namespace std;
+void quickDemo() {
+    cout << "Хэш-таблица" << endl;
+    HashTable table(7, 0.7, LINEAR);
+    cout << "   Создана таблица размером " << table.getCapacity() << endl;
+    table.insert(10, "Десять");
+    table.insert(20, "Двадцать");
+    table.insert(30, "Тридцать");
+    table.insert(15, "Пятнадцать");
+    cout << "   Вставлено 4 элемента" << endl;
+    cout << "   Текущий размер: " << table.size() << endl;
+    string result;
+    if (table.find(10, result)) {
+        cout << "   Найден ключ 10: " << result << endl;
+    }
+    if (table.find(15, result)) {
+        cout << "   Найден ключ 15: " << result << endl;
+    }
+    if (!table.find(99, result)) {
+        cout << "   Ключ 99 не найден" << endl;
+    }
+    cout << "   Содержит 20: ";
+    if (table.contains(20)) {
+        cout << "да" << endl;
+    }
+    else {
+        cout << "нет" << endl;
+    }
+    cout << "   Содержит 25: ";
+    if (table.contains(25)) {
+        cout << "да" << endl;
+    }
+    else {
+        cout << "нет" << endl;
+    }
+    if (table.erase(20)) {
+        cout << "   Ключ 20 удален" << endl;
+    }
+    cout << "   Содержит 20: после удаления: ";
+    if (table.contains(20)) {
+        cout << "да (ошибка!)";
+    }
+    else {
+        cout << "нет (правильно)";
+    }
+    cout << endl;
+    cout << "   Текущие элементы в таблице:" << endl;
+    table.traverse([](int key, const string& value) {
+        cout << "     " << key << " -> \"" << value << "\"" << endl;
+    });
+    table.printStatistics();
+}
+vector<pair<int, string>> generateTestData(int count, int seed = 42) {
+    vector<pair<int, string>> data;
+    data.reserve(count);
+    mt19937 gen(seed);
+    uniform_int_distribution<> dis(1, count * 10);
+    for (int i = 0; i < count; i++) {
+        int key = dis(gen);
+        data.push_back({ key, "Value_" + to_string(key) });
+    }
+    return data;
+}
+void benchmarkProbingStrategies() {
+    cout << "СТРАВНЕНИЕ СТРАТЕГИЙ ПРОБИРОВАНИЯ" << endl;
+    const int dataSizes[] = { 1000, 5000, 10000 };
+    for (int size : dataSizes) {
+        cout << "Размер данных: " << size << " элементов" << endl;
+        auto testData = generateTestData(size, size);
+        HashTable linearTable(11, 0.7, LINEAR);
+        auto start = chrono::high_resolution_clock::now();
+        for (const auto& item : testData) {
+            linearTable.insert(item.first, item.second);
+        }
+        auto end = chrono::high_resolution_clock::now();
+        auto linearTime = chrono::duration_cast<chrono::microseconds>(end - start);
+        auto linearStats = linearTable.getStatistics();
+        HashTable quadraticTable(11, 0.7, QUADRATIC);
+        start = chrono::high_resolution_clock::now();
+        for (const auto& item : testData) {
+            quadraticTable.insert(item.first, item.second);
+        }
+        end = chrono::high_resolution_clock::now();
+        auto quadraticTime = chrono::duration_cast<chrono::microseconds>(end - start);
+        auto quadraticStats = quadraticTable.getStatistics();
+        cout << fixed << setprecision(2);
+        cout << "Линейное пробирование:" << endl;
+        cout << "  Время вставки: " << linearTime.count() / 1000.0 << " мс" << endl;
+        cout << "  Коллизии: " << linearStats.collisions << endl;
+        cout << "  Среднее сравнений: "<< static_cast<double>(linearStats.insertComparisons) / size << endl;
+        cout << "Квадратичное пробирование:" << endl;
+        cout << "  Время вставки: " << quadraticTime.count() / 1000.0 << " мс" << endl;
+        cout << "  Коллизии: " << quadraticStats.collisions << endl;
+        cout << "  Среднее сравнений: " << static_cast<double>(quadraticStats.insertComparisons) / size << endl;
+    }
+}
+void benchmarkResizing() {
+    cout << "СРАВНЕНИЕ РЕСАЙЗИНГА" << endl;
+    const int dataSize = 10000;
+    auto testData = generateTestData(dataSize);
+    HashTable withResize(11, 0.7, LINEAR);
+    auto start = chrono::high_resolution_clock::now();
+
+    for (const auto& item : testData) {
+        withResize.insert(item.first, item.second);
+    }
+    auto end = chrono::high_resolution_clock::now();
+    auto timeWithResize = chrono::duration_cast<chrono::microseconds>(end - start);
+    auto statsWithResize = withResize.getStatistics();
+    HashTable withoutResize(11, 1.0, LINEAR);
+    start = chrono::high_resolution_clock::now();
+    for (const auto& item : testData) {
+        withoutResize.insert(item.first, item.second);
+    }
+    end = chrono::high_resolution_clock::now();
+    auto timeWithoutResize = chrono::duration_cast<chrono::microseconds>(end - start);
+    auto statsWithoutResize = withoutResize.getStatistics();
+    cout << fixed << setprecision(2);
+    cout << "С ресайзингом (maxLoadFactor = 0.7):" << endl;
+    cout << "  Время вставки: " << timeWithResize.count() / 1000.0 << " мс" << endl;
+    cout << "  Итоговый размер: " << withResize.getCapacity() << endl;
+    cout << "  Финальная загрузка: " << (withResize.loadFactor() * 100) << "%" << endl;
+    cout << "  Коллизии: " << statsWithResize.collisions << endl;
+    cout << "  Среднее сравнений: "<< static_cast<double>(statsWithResize.insertComparisons) / dataSize << endl;
+    cout << "Без ресайзинга (maxLoadFactor = 1.0):" << endl;
+    cout << "  Время вставки: " << timeWithoutResize.count() / 1000.0 << " мс" << endl;
+    cout << "  Итоговый размер: " << withoutResize.getCapacity() << endl;
+    cout << "  Финальная загрузка: " << (withoutResize.loadFactor() * 100) << "%" << endl;
+    cout << "  Коллизии: " << statsWithoutResize.collisions << endl;
+    cout << "  Среднее сравнений: " << static_cast<double>(statsWithoutResize.insertComparisons) / dataSize << endl;
+}
+void benchmarkCollisions() {
+    cout << "АНАЛИЗ КОЛЛИЗИЙ" << endl;
+    const int dataSize = 5000;
+    auto testData = generateTestData(dataSize);
+    int initialSizes[] = { 11, 101, 1009, 5003 };
+    cout << setw(10) << "Размер" << setw(15) << "Загрузка (%)" << setw(15) << "Коллизии" << setw(20) << "Ср. сравнений" << endl;
+    cout << string(60, '-') << endl;
+    for (int size : initialSizes) {
+        HashTable table(size, 0.7, LINEAR);
+        for (const auto& item : testData) {
+            table.insert(item.first, item.second);
+        }
+        auto stats = table.getStatistics();
+        double avgComparisons;
+        if (stats.totalInsertions > 0) {
+            avgComparisons = static_cast<double>(stats.insertComparisons) / stats.totalInsertions;
+        }
+        else {
+            avgComparisons = 0.0;
+        }
+        cout << setw(10) << size << setw(15) << fixed << setprecision(1) << (table.loadFactor() * 100) << setw(15) << stats.collisions << setw(20) << setprecision(2) << avgComparisons << endl;
+    }
+}
+
+void benchmarkOperations() {
+    cout << "ПРОИЗВОДИТЕЛЬНОСТЬ ОПЕРАЦИЙ" << endl;
+    const int sizes[] = { 100, 1000, 10000 };
+    cout << setw(10) << "Размер" << setw(20) << "Insert (мкс/оп)" << setw(20) << "Find (мкс/оп)" << setw(20) << "Erase (мкс/оп)" << endl;
+    cout << string(70, '-') << endl;
+    for (int size : sizes) {
+        auto testData = generateTestData(size, size);
+        HashTable table(11, 0.7, LINEAR);
+        auto start = chrono::high_resolution_clock::now();
+        for (const auto& item : testData) {
+            table.insert(item.first, item.second);
+        }
+        auto end = chrono::high_resolution_clock::now();
+        auto insertTime = chrono::duration_cast<chrono::nanoseconds>(end - start);
+        string result;
+        start = chrono::high_resolution_clock::now();
+        for (const auto& item : testData) {
+            table.find(item.first, result);
+        }
+        end = chrono::high_resolution_clock::now();
+        auto findTime = chrono::duration_cast<chrono::nanoseconds>(end - start);
+        start = chrono::high_resolution_clock::now();
+        for (const auto& item : testData) {
+            table.erase(item.first);
+        }
+        end = chrono::high_resolution_clock::now();
+        auto eraseTime = chrono::duration_cast<chrono::nanoseconds>(end - start);
+        cout << setw(10) << size << setw(20) << setprecision(2) << insertTime.count() / (1000.0 * size) << setw(20) << findTime.count() / (1000.0 * size) << setw(20) << eraseTime.count() / (1000.0 * size) << endl;
+    }
+}
+
+void comprehensiveBenchmark() {
+    cout << "КОМПЛЕКСНЫЙ АНАЛИЗ" << endl;
+    const int dataSize = 10000;
+    auto testData = generateTestData(dataSize);
+    struct Config {
+        string name;
+        ProbingType probing;
+        double loadFactor;
+    };
+    Config configs[] = {
+        {"Linear, с ресайзом", LINEAR, 0.7},
+        {"Quadratic, с ресайзом", QUADRATIC, 0.7},
+        {"Linear, без ресайза", LINEAR, 1.0},
+        {"Quadratic, без ресайза", QUADRATIC, 1.0}
+    };
+    cout << setw(25) << "Конфигурация" << setw(15) << "Время (мс)" << setw(15) << "Коллизии" << setw(15) << "Загрузка (%)" << setw(20) << "Ср. сравнений" << endl;
+    cout << string(90, '-') << endl;
+    for (const auto& config : configs) {
+        HashTable table(11, config.loadFactor, config.probing);
+        auto start = chrono::high_resolution_clock::now();
+        for (const auto& item : testData) {
+            table.insert(item.first, item.second);
+        }
+        auto end = chrono::high_resolution_clock::now();
+        auto time = chrono::duration_cast<chrono::microseconds>(end - start);
+        auto stats = table.getStatistics();
+        double avgComparisons = stats.totalInsertions > 0
+            ? static_cast<double>(stats.insertComparisons) / stats.totalInsertions
+            : 0.0;
+        cout << setw(25) << config.name << setw(15) << time.count() / 1000.0 << setw(15) << stats.collisions << setw(15) << fixed << setprecision(1) << (table.loadFactor() * 100) << setw(20) << setprecision(2) << avgComparisons << endl;
+    }
+}
+int main() {
+    setlocale(LC_ALL, "Russian");
+    int choice;
+    do {
+        cout << "Работа:" << endl;
+        cout << "1. Быстрая демонстрация 4 операций" << endl;
+        cout << "2. Сравнительный анализ (все тесты)" << endl;
+        cout << "0. Выход" << endl;
+        cout << "Выберите опцию: ";
+        cin >> choice;
+
+        switch (choice) {
+        case 1:
+            quickDemo();
+            break;
+        case 2:
+            benchmarkProbingStrategies();
+            benchmarkResizing();
+            benchmarkCollisions();
+            benchmarkOperations();
+            comprehensiveBenchmark();
+            break;
+        case 0:
+            cout << "Выход из программы" << endl;
+            break;
+        default:
+            cout << "Неверный выбор" << endl;
+        }
+    } while (choice != 0);
+    return 0;
+}
